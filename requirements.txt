@@ -1,0 +1,7 @@
+aiohttp>=3.10.0
+bleak>=0.22.0
+miniaudio>=1.61
+numpy>=2.0.0
+qrcode>=8.0
+pytest>=8.0.0
+pytest-asyncio>=0.24.0

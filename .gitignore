@@ -1,0 +1,124 @@
+# ==============================================================================
+# FariaFx — .gitignore (Segurança, Contexto Local, Engenharia Reversa e Builds)
+# ==============================================================================
+
+# --- Regras locais do Agente, Contexto e Referências (fora do GitHub) ---
+.gemini/
+.agents/
+.agent/
+_agents/
+_agent/
+AGENTS.md
+AGENTRULES.md
+agents.md
+agentrules.md
+.context/
+docs/context/
+references/
+refs/
+scratch/
+
+# --- Segredos, Tokens, Credenciais e Configurações Locais ---
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+*credentials*.json
+*secret*.json
+tokens.json
+auth.json
+*.local.*
+*.local
+
+# --- Chaves Privadas, Certificados e Cofres ---
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.kdbx
+id_rsa*
+id_ed25519*
+
+# --- Engenharia Reversa, Capturas BLE/Rede e Dumps Proprietários ---
+*.pcap
+*.pcapng
+*.har
+*.mitm
+btsnoop*.log
+captures/
+dumps/
+decompiled/
+*.apk
+*.dex
+*.aab
+*.so
+*.dmp
+*.gpr
+*.rep/
+*.idb
+*.i64
+*.bndb
+
+# --- Bancos de Dados Locais e Backups (SQLite, VirtualDJ, Rekordbox) ---
+data/
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+*.bak
+*.bak-*
+database.xml
+export.pdb
+exportExt.pdb
+master.db*
+
+# --- Compactados Temporários ---
+*.zip
+*.rar
+*.7z
+*.tar.gz
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# --- Node / Web / Desktop (Tauri / Electron / Vite) ---
+node_modules/
+.pnpm-store/
+target/
+out/
+.app_profile*/
+
+# --- C / C++ / .NET / Windows Builds ---
+bin/
+obj/
+*.obj
+*.exp
+*.pdb
+*.ilk
+*.user
+*.suo
+
+# --- Logs e Arquivos de Sistema / IDEs ---
+*.log
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
