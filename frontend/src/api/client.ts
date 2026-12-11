@@ -1,9 +1,14 @@
 import type {
+  BatchCuePatch,
+  BeatGridMarker,
+  BrightnessAutomationLanes,
   CueSuggestion,
   FolderTreeNode,
   TimeCue,
   TimeCueActions,
   TrackDetail,
+  TrackScene,
+  TrackStructure,
   TrackSummary,
   WaveformColorMode,
   WaveformHDData,
@@ -96,7 +101,13 @@ export const api = {
 
   async updateTrackGrid(
     trackId: number,
-    payload: { bpm?: number; first_beat_ms?: number; duration_ms?: number },
+    payload: {
+      bpm?: number;
+      first_beat_ms?: number;
+      duration_ms?: number;
+      beatgrid?: BeatGridMarker[];
+      preserve_cue_time?: boolean;
+    },
   ): Promise<{ track: TrackDetail }> {
     return jsonRequest(`/api/tracks/${trackId}/grid`, {
       method: "POST",
@@ -105,8 +116,24 @@ export const api = {
     });
   },
 
+  async ensureWaveform(
+    trackId: number,
+    force = false,
+  ): Promise<{
+    status: string;
+    bin_count?: number;
+    bins_per_sec?: number;
+    duration_ms?: number;
+  }> {
+    return jsonRequest(`/api/waveform/${trackId}/ensure`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force }),
+    });
+  },
+
   async fetchWaveformHD(trackId: number): Promise<WaveformHDData | null> {
-    const resp = await fetch(`/api/waveform/${trackId}/hd`);
+    const resp = await fetch(`/api/waveform/${trackId}/hd`, { cache: "no-store" });
     if (resp.status === 404) return null;
     if (!resp.ok) {
       throw new Error(`Falha ao carregar waveform (${resp.status})`);
@@ -158,11 +185,129 @@ export const api = {
     return jsonRequest(`/api/timecues/${cueId}`, { method: "DELETE" });
   },
 
-  async generateSuggestions(trackId: number): Promise<{
+  async batchUpdateTimeCues(
+    trackId: number,
+    cueIds: number[],
+    patch: BatchCuePatch,
+  ): Promise<{ updated_count: number; timecues: TimeCue[] }> {
+    return jsonRequest(`/api/tracks/${trackId}/timecues/batch`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cue_ids: cueIds, patch }),
+    });
+  },
+
+  async batchDeleteTimeCues(
+    trackId: number,
+    cueIds: number[],
+  ): Promise<{ deleted_count: number; timecues: TimeCue[] }> {
+    return jsonRequest(`/api/tracks/${trackId}/timecues/batch-delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cue_ids: cueIds }),
+    });
+  },
+
+  async batchAddTimeCues(
+    trackId: number,
+    items: Array<{
+      beat_pos: number;
+      time_ms?: number;
+      anchor_mode?: "beat" | "time";
+      label?: string;
+      cue_type?: string;
+      enabled?: boolean;
+      actions: TimeCueActions;
+    }>,
+  ): Promise<{ created: TimeCue[]; timecues: TimeCue[] }> {
+    return jsonRequest(`/api/tracks/${trackId}/timecues/batch-add`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items }),
+    });
+  },
+
+  async addTrackScene(
+    trackId: number,
+    payload: {
+      start_beat?: number;
+      start_bar_str?: string;
+      end_beat?: number;
+      end_bar_str?: string;
+      label?: string;
+      scene_mode?: string;
+      step_beats?: number;
+      exit_mode?: TrackScene["exit_mode"];
+      enabled?: boolean;
+    },
+  ): Promise<{ scene: TrackScene; scenes: TrackScene[] }> {
+    return jsonRequest(`/api/tracks/${trackId}/scenes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateTrackScene(
+    sceneId: number,
+    payload: {
+      start_beat?: number;
+      start_bar_str?: string;
+      end_beat?: number;
+      end_bar_str?: string;
+      label?: string;
+      scene_mode?: string;
+      step_beats?: number;
+      exit_mode?: TrackScene["exit_mode"];
+      enabled?: boolean;
+    },
+  ): Promise<{ scene: TrackScene; scenes: TrackScene[] }> {
+    return jsonRequest(`/api/scenes/${sceneId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteTrackScene(sceneId: number): Promise<{ deleted_id: number; scenes: TrackScene[] }> {
+    return jsonRequest(`/api/scenes/${sceneId}`, { method: "DELETE" });
+  },
+
+  async analyzeTrackStructure(
+    trackId: number,
+    options?: { force?: boolean; generate_suggestions?: boolean },
+  ): Promise<{
     mode: string;
+    analysis_version: string;
+    from_cache: boolean;
+    structure: TrackStructure;
     suggestions: CueSuggestion[];
   }> {
-    return jsonRequest(`/api/tracks/${trackId}/suggestions/generate`, { method: "POST" });
+    return jsonRequest(`/api/tracks/${trackId}/analyze`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        force: options?.force ?? false,
+        generate_suggestions: options?.generate_suggestions ?? true,
+      }),
+    });
+  },
+
+  async updateSuggestion(
+    suggestionId: number,
+    payload: {
+      beat_pos?: number;
+      time_ms?: number;
+      label?: string;
+      cue_type?: string;
+      actions?: TimeCueActions;
+    },
+  ): Promise<{ suggestion: CueSuggestion; suggestions: CueSuggestion[] }> {
+    return jsonRequest(`/api/suggestions/${suggestionId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
   },
 
   async sendSuggestionFeedback(
@@ -171,10 +316,62 @@ export const api = {
       decision: "accepted" | "edited" | "rejected";
       beat_pos?: number;
       time_ms?: number;
+      label?: string;
+      cue_type?: string;
       actions?: TimeCueActions;
     },
-  ): Promise<{ timecues: TimeCue[]; suggestions: CueSuggestion[] }> {
+  ): Promise<{
+    timecues: TimeCue[];
+    suggestions: CueSuggestion[];
+    status?: "accepted" | "edited" | "rejected";
+    beat_pos?: number;
+    actions?: TimeCueActions;
+  }> {
     return jsonRequest(`/api/suggestions/${suggestionId}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateBrightnessAutomation(
+    trackId: number,
+    lanes: BrightnessAutomationLanes,
+  ): Promise<{
+    track_id: number;
+    brightness_automation: BrightnessAutomationLanes;
+    config_version: number;
+  }> {
+    return jsonRequest(`/api/tracks/${trackId}/automation`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lanes }),
+    });
+  },
+
+  async restoreTrackStudioSnapshot(
+    trackId: number,
+    payload: {
+      timecues: TimeCue[];
+      scenes: TrackScene[];
+      brightness_automation?: BrightnessAutomationLanes;
+      pending_suggestions?: CueSuggestion[];
+      resolved_suggestions?: Array<{
+        id: number;
+        status: "accepted" | "edited" | "rejected";
+        accepted_beat_pos?: number | null;
+        accepted_actions?: TimeCueActions | null;
+      }>;
+    },
+  ): Promise<{
+    track_id: number;
+    timecues: TimeCue[];
+    scenes: TrackScene[];
+    brightness_automation?: BrightnessAutomationLanes;
+    suggestions: CueSuggestion[];
+    config_version: number;
+  }> {
+    return jsonRequest(`/api/tracks/${trackId}/studio-snapshot`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -186,6 +383,9 @@ export const api = {
     snap_step?: number;
     latency_ms?: number;
     accent_color?: string;
+    show_structure_strip?: boolean;
+    confirm_timecue_delete?: boolean;
+    studio_custom_colors?: [number, number, number][];
   }): Promise<{ settings: Record<string, unknown> }> {
     return jsonRequest("/api/settings", {
       method: "PUT",

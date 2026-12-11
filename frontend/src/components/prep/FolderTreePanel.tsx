@@ -31,7 +31,11 @@ function NodeIcon({ node, expanded }: { node: FolderTreeNode; expanded: boolean 
       <Library size={size} strokeWidth={sw} />
     );
   }
-  return expanded ? <FolderOpen size={size} strokeWidth={sw} /> : <Folder size={size} strokeWidth={sw} />;
+  return expanded ? (
+    <FolderOpen size={size} strokeWidth={sw} />
+  ) : (
+    <Folder size={size} strokeWidth={sw} />
+  );
 }
 
 export function FolderTreePanel({ tree, selectedNodeId, onSelectNode }: FolderTreePanelProps) {
@@ -51,16 +55,26 @@ export function FolderTreePanel({ tree, selectedNodeId, onSelectNode }: FolderTr
     const isSelected = node.id === selectedNodeId;
     const isGroupHeader = node.kind === "group";
 
+    const activate = () => {
+      if (isGroupHeader) {
+        toggleExpand(node.id);
+      } else {
+        onSelectNode(node);
+      }
+    };
+
     return (
       <div key={node.id}>
         <div
-          className={`tree-row ${isSelected ? "selected" : ""}`}
-          style={{ paddingLeft: 8 + depth * 14 }}
-          onClick={() => {
-            if (isGroupHeader) {
-              toggleExpand(node.id);
-            } else {
-              onSelectNode(node);
+          role="button"
+          tabIndex={0}
+          className={`tree-row ${isSelected ? "selected" : ""} ${isGroupHeader ? "group-row" : ""}`}
+          style={{ paddingLeft: 6 + depth * 14 }}
+          onClick={activate}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              activate();
             }
           }}
         >
@@ -75,9 +89,9 @@ export function FolderTreePanel({ tree, selectedNodeId, onSelectNode }: FolderTr
           >
             {hasChildren ? (
               isExpanded ? (
-                <ChevronDown size={12} strokeWidth={1.8} />
+                <ChevronDown size={12} strokeWidth={1.9} />
               ) : (
-                <ChevronRight size={12} strokeWidth={1.8} />
+                <ChevronRight size={12} strokeWidth={1.9} />
               )
             ) : null}
           </span>
@@ -86,7 +100,7 @@ export function FolderTreePanel({ tree, selectedNodeId, onSelectNode }: FolderTr
           <span className="tree-label" title={node.label}>
             {node.label}
           </span>
-          <span className="tree-count mono">{node.count}</span>
+          <span className="tree-count mono">{node.count.toLocaleString("pt-BR")}</span>
         </div>
 
         {hasChildren && isExpanded && node.children.map((child) => renderNode(child, depth + 1))}
@@ -95,10 +109,10 @@ export function FolderTreePanel({ tree, selectedNodeId, onSelectNode }: FolderTr
   };
 
   return (
-    <aside className="pane">
+    <aside className="pane" aria-label="Navegação de pastas e playlists">
       <div className="pane-header">
         <div className="pane-title">
-          <Folder size={12} strokeWidth={1.8} />
+          <Folder size={12} strokeWidth={1.85} />
           <span>Navegar Pastas</span>
         </div>
       </div>

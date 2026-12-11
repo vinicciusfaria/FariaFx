@@ -21,8 +21,8 @@ export function MiniWaveform({ overviewB64, colorMode }: MiniWaveformProps) {
     ctx.clearRect(0, 0, w, h);
 
     if (!overviewB64) {
-      ctx.fillStyle = "#262932";
-      ctx.fillRect(0, Math.floor(h / 2), w, 1);
+      ctx.fillStyle = "#262b38";
+      ctx.fillRect(2, Math.floor(h / 2), w - 4, 1);
       return;
     }
 
@@ -39,22 +39,29 @@ export function MiniWaveform({ overviewB64, colorMode }: MiniWaveformProps) {
         const barH = Math.max(1, amp * (h * 0.88));
         ctx.fillStyle =
           colorMode === "rgb"
-            ? spectralBandsToCss(bytes[off + 1], bytes[off + 2], bytes[off + 3], 0.9)
-            : "#8e96a8";
+            ? spectralBandsToCss(bytes[off + 1], bytes[off + 2], bytes[off + 3], 0.92)
+            : "#949db3";
         ctx.fillRect(x, mid - barH / 2, 1, barH);
       }
     } catch {
-      ctx.fillStyle = "#262932";
-      ctx.fillRect(0, Math.floor(h / 2), w, 1);
+      ctx.fillStyle = "#262b38";
+      ctx.fillRect(2, Math.floor(h / 2), w - 4, 1);
     }
   }, [overviewB64, colorMode]);
 
   return (
     <canvas
       ref={canvasRef}
-      width={108}
+      width={106}
       height={18}
-      style={{ display: "block", width: 108, height: 18, borderRadius: 2, background: "#111216" }}
+      style={{
+        display: "block",
+        width: 106,
+        height: 18,
+        borderRadius: 3,
+        background: "#0e1016",
+        border: "1px solid #20242f",
+      }}
     />
   );
 }
