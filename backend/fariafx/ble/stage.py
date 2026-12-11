@@ -125,7 +125,7 @@ class PartyLightStage:
             )
         elif key == "DROP":
             await self.apply_to_group(
-                "all", effect="ROCK", color=(255, 0, 0), brightness=100, speed=100, fallback_effect="NEON"
+                "all", effect="GLITCH", color=(255, 0, 0), brightness=100, speed=100, fallback_effect="BOUNCE"
             )
         elif key == "BREAK":
             await self.apply_to_group("all", effect="FREEZE", color=(0, 255, 100), brightness=30, speed=10)
@@ -152,5 +152,5 @@ class PartyLightStage:
                 await asyncio.gather(*coros, return_exceptions=True)
         elif key == "STROBO":
             await self.apply_to_group(
-                "all", effect="FLASH", color=(255, 255, 255), brightness=100, speed=100, fallback_effect="SWITCH"
+                "all", effect="SWITCH", color=(255, 255, 255), brightness=100, speed=100, fallback_effect="SWITCH"
             )

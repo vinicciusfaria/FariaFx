@@ -1,21 +1,22 @@
-"""Aplicação aiohttp unificada do FariaFx (Preparação + Live + Mobile Remote)."""
+"""Aplicação aiohttp unificada do FariaFx (Modo Studio + Live + Mobile Remote)."""
 
 from __future__ import annotations
 
 import json
 import logging
 import os
+import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Set
 
 from aiohttp import web
 
+from ..analysis import StructureAnalysisService
 from ..audio import AnalysisWorkerPool, WaveformService
 from ..ble import PartyLightStage
 from ..config import FariaFxConfig
 from ..core import ControllerState, FariaEngine, VirtualDJSource
 from ..library import LibraryService
-from ..ml import PersonalCueMLRecommender
 from ..storage import FariaDB
 from .routes_library import register_library_routes
 from .routes_live import register_live_routes
@@ -60,7 +61,11 @@ class FariaFxServer:
             search_roots=library_search_roots,
             playlist_roots=library_playlist_roots,
         )
-        self.ml_recommender = PersonalCueMLRecommender(self.db, self.waveform_service)
+        self.analysis_service = StructureAnalysisService(
+            self.db,
+            self.worker_pool,
+            sample_rate=self.config.waveform_sample_rate,
+        )
 
         self.stage = stage if stage is not None else PartyLightStage([])
         self.controller = ControllerState(self.stage)
@@ -75,11 +80,13 @@ class FariaFxServer:
 
         self.desktop_websockets: Set[web.WebSocketResponse] = set()
         self.remote_websockets: Set[web.WebSocketResponse] = set()
+        self._last_remote_sync_mono: float = 0.0
+        self._last_remote_sig: Optional[tuple] = None
         self._start_udp = start_udp
         self._start_engine = start_engine
 
         self.controller.on_update_callback = self.broadcast_state
-        self.playback.on_sync_callback = self.broadcast_state
+        self.playback.on_sync_callback = self.broadcast_playback_state
 
         self.app = web.Application(
             client_max_size=16 * 1024 * 1024,
@@ -274,6 +281,25 @@ class FariaFxServer:
         await self.broadcast_desktop_state()
 
         if self.remote_websockets:
+            self._last_remote_sync_mono = time.monotonic()
+            remote_msg = json.dumps({"type": "state", "state": self.get_remote_state()})
+            for ws in list(self.remote_websockets):
+                try:
+                    await ws.send_str(remote_msg)
+                except Exception:
+                    self.remote_websockets.discard(ws)
+
+    async def broadcast_playback_state(self) -> None:
+        """Envia telemetria fluida (~12.5 FPS) para Desktop e limita updates rotineiros no Remote."""
+        await self.broadcast_desktop_state()
+        if not self.remote_websockets:
+            return
+        now = time.monotonic()
+        pb = self.playback
+        sig = (pb.vdj_live, pb.get_current_track(), pb.is_playing(), pb.current_master_deck, pb.bass_cut)
+        if sig != self._last_remote_sig or (now - self._last_remote_sync_mono) >= 0.45:
+            self._last_remote_sig = sig
+            self._last_remote_sync_mono = now
             remote_msg = json.dumps({"type": "state", "state": self.get_remote_state()})
             for ws in list(self.remote_websockets):
                 try:

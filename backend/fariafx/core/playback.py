@@ -157,8 +157,20 @@ class VirtualDJSource(PlaybackSource):
                 deck_idx = 1
             elif vol_1 is not None and vol_2 is not None and abs(vol - vol_2) < 0.01 and abs(vol - vol_1) > 0.01:
                 deck_idx = 2
+            elif not self.decks[1]["track"]:
+                deck_idx = 1
+            elif not self.decks[2]["track"]:
+                deck_idx = 2
             else:
-                deck_idx = master_deck if master_deck in (1, 2) else self.current_master_deck
+                candidate = master_deck if master_deck in (1, 2) else self.current_master_deck
+                other = 2 if candidate == 1 else 1
+                cand = self.decks[candidate]
+                cand_alive = (now - cand["last_update"]) < self.DECK_ALIVE_TIMEOUT_SEC
+                # Nunca sobrescreve um deck ativo tocando outra faixa com pacote ambíguo (deck=0)
+                if cand_alive and cand["playing"] and (not playing or (basename and basename != cand["track"])):
+                    deck_idx = other
+                else:
+                    deck_idx = candidate
 
         eff_vol_1 = float(vol_1) if vol_1 is not None else (float(vol) if deck_idx == 1 else self.decks[1]["vol"])
         eff_vol_2 = float(vol_2) if vol_2 is not None else (float(vol) if deck_idx == 2 else self.decks[2]["vol"])
@@ -234,7 +246,7 @@ class VirtualDJSource(PlaybackSource):
 
         active = self.decks[self.current_master_deck]
         if deck_idx == self.current_master_deck or needs_sync:
-            old_fn, old_play = self._filename, self._playing
+            old_fn, old_play, old_pos = self._filename, self._playing, self._position_ms
             self._filename = active["track"]
             self._position_ms = active["pos_ms"]
             self._beat_pos = active["beat_pos"]
@@ -242,11 +254,12 @@ class VirtualDJSource(PlaybackSource):
             self.bpm = active["bpm"]
             self.pitch = active["pitch"]
             self.length_ms = active["length_ms"]
-            if old_fn != self._filename or old_play != self._playing:
+            if old_fn != self._filename or old_play != self._playing or abs(self._position_ms - old_pos) >= 40 and not self._playing:
                 needs_sync = True
 
         self._last_udp_mono = now
-        if (now - self._last_sync_mono) > 0.5:
+        sync_interval = 0.08 if self._playing else 0.4
+        if (now - self._last_sync_mono) > sync_interval:
             needs_sync = True
 
         if needs_sync and self.on_sync_callback is not None:

@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from aiohttp import web
+from aiohttp import client_exceptions, web
 
 from ..config import REPO_ROOT
 from ..library.readonly_io import open_readonly_binary
@@ -175,12 +175,16 @@ async def _handle_get_track(server: "FariaFxServer", request: web.Request) -> we
         return web.json_response({"ok": False, "error": "Faixa não encontrada"}, status=404)
 
     timecues = [c.to_dict() for c in server.db.get_timecues(track_id)]
+    scenes = [s.to_dict() for s in server.db.get_track_scenes(track_id)]
     suggestions = server.db.get_suggestions(track_id, include_resolved=False)
+    structure = server.analysis_service.get_cached_structure(track_id)
     vdj_pois = server.library_service.get_vdj_pois(track["filename"])
     wf_status = server.waveform_service.get_cached_status(track_id)
 
     track["timecues"] = timecues
+    track["scenes"] = scenes
     track["suggestions"] = suggestions
+    track["structure"] = structure
     track["vdj_pois"] = vdj_pois
     track["waveform_status"] = wf_status
     return web.json_response({"ok": True, "track": track})
@@ -196,19 +200,32 @@ async def _handle_update_grid(server: "FariaFxServer", request: web.Request) -> 
     bpm = float(data["bpm"]) if data.get("bpm") is not None else None
     first_beat_ms = float(data["first_beat_ms"]) if data.get("first_beat_ms") is not None else None
     duration_ms = int(data["duration_ms"]) if data.get("duration_ms") is not None else None
+    beatgrid = data.get("beatgrid") if "beatgrid" in data else None
+    preserve_cue_time = bool(data.get("preserve_cue_time", False))
 
     if bpm is not None and bpm <= 0:
         return web.json_response({"ok": False, "error": "BPM deve ser maior que zero"}, status=400)
+    if beatgrid is not None and not isinstance(beatgrid, list):
+        return web.json_response({"ok": False, "error": "beatgrid deve ser uma lista"}, status=400)
 
-    updated = server.db.update_track_grid(
-        track_id, bpm=bpm, first_beat_ms=first_beat_ms, duration_ms=duration_ms
-    )
+    try:
+        updated = server.db.update_track_grid(
+            track_id,
+            bpm=bpm,
+            first_beat_ms=first_beat_ms,
+            duration_ms=duration_ms,
+            beatgrid=beatgrid,
+            preserve_cue_time=preserve_cue_time,
+        )
+    except ValueError as exc:
+        return web.json_response({"ok": False, "error": str(exc)}, status=400)
     if not updated:
         return web.json_response({"ok": False, "error": "Faixa não encontrada"}, status=404)
 
     server.engine.notify_track_updated(track_id)
     await server.broadcast_state()
     updated["timecues"] = [c.to_dict() for c in server.db.get_timecues(track_id)]
+    updated["scenes"] = [s.to_dict() for s in server.db.get_track_scenes(track_id)]
     return web.json_response({"ok": True, "track": updated})
 
 
@@ -274,19 +291,23 @@ async def _handle_stream_audio(server: "FariaFxServer", request: web.Request) ->
         headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
 
     response = web.StreamResponse(status=status_code, headers=headers)
-    await response.prepare(request)
+    try:
+        await response.prepare(request)
 
-    if content_length > 0:
-        chunk_size = 64 * 1024
-        with open_readonly_binary(file_path) as handle:
-            handle.seek(start)
-            remaining = content_length
-            while remaining > 0:
-                chunk = await asyncio.to_thread(handle.read, min(chunk_size, remaining))
-                if not chunk:
-                    break
-                await response.write(chunk)
-                remaining -= len(chunk)
+        if content_length > 0:
+            chunk_size = 64 * 1024
+            with open_readonly_binary(file_path) as handle:
+                handle.seek(start)
+                remaining = content_length
+                while remaining > 0:
+                    chunk = await asyncio.to_thread(handle.read, min(chunk_size, remaining))
+                    if not chunk:
+                        break
+                    await response.write(chunk)
+                    remaining -= len(chunk)
 
-    await response.write_eof()
+        await response.write_eof()
+    except (client_exceptions.ClientConnectionResetError, ConnectionResetError, BrokenPipeError):
+        # Cliente abortou range request durante seek/pause no player HTML5 (comportamento normal)
+        return response
     return response

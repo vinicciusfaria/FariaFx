@@ -182,3 +182,88 @@ def test_folder_tree_handles_drive_labels_and_nested_counts() -> None:
     assert techno["count"] == 2
     assert techno["children"][0]["label"] == "Melodico"
     assert techno["children"][0]["count"] == 1
+
+
+async def test_vdj_dynamic_bpm_detection_and_micro_variation_filter(tmp_path: Path) -> None:
+    """
+    Detecta faixas com BPM dinâmico no database.xml e descarta micro-variações (< 0,5 BPM)
+    para não marcar músicas de andamento fixo como dinâmicas.
+    """
+    music_dir = tmp_path / "Music"
+    music_dir.mkdir()
+    for name in ("afraid_dyn.mp3", "micro_fixed.mp3", "phase_only.mp3"):
+        (music_dir / name).write_bytes(b"FAKEAUDIO")
+
+    xml_path = tmp_path / "database.xml"
+    xml_path.write_text(
+        f"""<?xml version="1.0" encoding="UTF-8"?>
+<VirtualDJ_Database Version="2025">
+  <Song FilePath="{music_dir / 'afraid_dyn.mp3'}" FileSize="9">
+    <Tags Title="Afraid Dynamic" Author="LF" />
+    <Infos SongLength="290.0" />
+    <Scan Bpm="0.4687" />
+    <Poi Pos="0.200" Type="beatgrid" Bpm="128.01" />
+    <Poi Pos="43.500" Type="beatgrid" Bpm="100.00" />
+    <Poi Pos="92.800" Type="beatgrid" Bpm="128.03" />
+    <Poi Pos="210.700" Type="beatgrid" Bpm="128.00" />
+  </Song>
+  <Song FilePath="{music_dir / 'micro_fixed.mp3'}" FileSize="9">
+    <Tags Title="Micro Drift Fixed" Author="Cassian" />
+    <Infos SongLength="340.0" />
+    <Scan Bpm="0.4918" />
+    <Poi Pos="0.395" Type="beatgrid" Bpm="122.00" />
+    <Poi Pos="332.850" Type="beatgrid" Bpm="121.99" />
+  </Song>
+  <Song FilePath="{music_dir / 'phase_only.mp3'}" FileSize="9">
+    <Tags Title="Phase Anchor Only" Author="MJ" />
+    <Infos SongLength="240.0" />
+    <Scan Bpm="0.5120" />
+    <Poi Pos="1.650" Type="beatgrid" Bpm="117.19" />
+    <Poi Pos="129.150" Type="beatgrid" />
+  </Song>
+</VirtualDJ_Database>
+""",
+        encoding="utf-8",
+    )
+
+    db = FariaDB(tmp_path / "dyn_vdj.db")
+    pool = AnalysisWorkerPool(max_workers=1)
+    service = LibraryService(
+        db,
+        pool,
+        xml_paths=[str(xml_path)],
+        search_roots=[str(music_dir)],
+        playlist_roots=[],
+    )
+    try:
+        res = await service.sync_virtualdj()
+        assert res["vdj_tracks_parsed"] == 3
+
+        by_name = {t["filename"]: t for t in db.get_all_tracks_summary()}
+        assert by_name["afraid_dyn.mp3"]["dynamic_bpm"] is True
+        assert by_name["afraid_dyn.mp3"]["beatgrid_count"] == 3  # 128.03 -> 128.00 (<0.5 BPM) filtrada
+        assert by_name["micro_fixed.mp3"]["dynamic_bpm"] is False
+        assert by_name["micro_fixed.mp3"]["beatgrid_count"] == 1
+        assert by_name["phase_only.mp3"]["dynamic_bpm"] is False
+        assert by_name["phase_only.mp3"]["beatgrid_count"] == 1
+
+        dyn_detail = db.get_track(by_name["afraid_dyn.mp3"]["id"])
+        assert dyn_detail is not None
+        assert [round(m["bpm"], 2) for m in dyn_detail["beatgrid"]] == [128.01, 100.0, 128.03]
+
+        # Edição manual no Studio deve sobreviver a um novo Sync VDJ
+        db.update_track_grid(
+            dyn_detail["id"],
+            bpm=128.0,
+            first_beat_ms=200.0,
+            beatgrid=[
+                {"time_ms": 200.0, "bpm": 128.0, "source": "manual"},
+                {"time_ms": 40000.0, "bpm": 96.0, "source": "manual"},
+            ],
+        )
+        await service.sync_virtualdj()
+        after_resync = db.get_track(dyn_detail["id"])
+        assert after_resync is not None
+        assert [round(m["bpm"], 1) for m in after_resync["beatgrid"]] == [128.0, 96.0]
+    finally:
+        pool.shutdown(wait=True)

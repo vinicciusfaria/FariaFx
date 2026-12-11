@@ -7,6 +7,7 @@ import os
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional
 
+from ..core.models import normalize_beatgrid_markers
 from .readonly_io import AUDIO_EXTENSIONS, normalize_track_stem, open_readonly_binary
 
 logger = logging.getLogger(__name__)
@@ -363,7 +364,7 @@ class VDJLibraryReader:
         first_beat_ms = 0.0
         has_beatgrid = False
         vdj_pois: List[Dict[str, Any]] = []
-        anchors = []
+        raw_bg_markers: List[Dict[str, Any]] = []
         for poi in song_el.findall("Poi"):
             poi_type = poi.attrib.get("Type", "").lower()
             pos_sec: Optional[float]
@@ -373,7 +374,13 @@ class VDJLibraryReader:
                 pos_sec = None
             if poi_type == "beatgrid":
                 has_beatgrid = True
-                anchors.append((pos_sec if pos_sec is not None else 0.0, self.spb_or_bpm_to_bpm(poi.attrib.get("Bpm"))))
+                raw_bg_markers.append(
+                    {
+                        "time_ms": round((pos_sec if pos_sec is not None else 0.0) * 1000.0, 3),
+                        "bpm": self.spb_or_bpm_to_bpm(poi.attrib.get("Bpm")),
+                        "source": "vdj",
+                    }
+                )
             elif poi_type in ("cue", "remix") and pos_sec is not None:
                 num = poi.attrib.get("Num", "")
                 vdj_pois.append(
@@ -384,11 +391,28 @@ class VDJLibraryReader:
                         "num": num,
                     }
                 )
-        if anchors:
-            anchors.sort(key=lambda x: x[0])
-            first_beat_ms = round(anchors[0][0] * 1000.0, 3)
-            if bpm <= 0.0 and anchors[0][1] > 0.0:
-                bpm = anchors[0][1]
+        beatgrid: List[Dict[str, Any]] = []
+        if raw_bg_markers:
+            beatgrid = normalize_beatgrid_markers(
+                raw_bg_markers,
+                fallback_bpm=bpm,
+                fallback_first_beat_ms=0.0,
+                filter_micro_variations=True,
+            )
+            if beatgrid:
+                first_beat_ms = round(float(beatgrid[0]["time_ms"]), 3)
+                if bpm <= 0.0 and beatgrid[0]["bpm"] > 0.0:
+                    bpm = float(beatgrid[0]["bpm"])
+            else:
+                raw_bg_markers.sort(key=lambda m: m["time_ms"])
+                first_beat_ms = round(float(raw_bg_markers[0]["time_ms"]), 3)
+        elif scan is not None and "Phase" in scan.attrib:
+            try:
+                first_beat_ms = round(float(scan.attrib["Phase"]) * 1000.0, 3)
+                if bpm > 0.0:
+                    beatgrid = [{"time_ms": first_beat_ms, "bpm": bpm, "beat_pos": 0.0, "source": "vdj"}]
+            except (TypeError, ValueError):
+                pass
 
         resolved_path = raw_path
         is_available = os.path.isfile(raw_path)
@@ -437,6 +461,8 @@ class VDJLibraryReader:
             "album": album,
             "bpm": bpm,
             "first_beat_ms": first_beat_ms,
+            "beatgrid": beatgrid,
+            "dynamic_bpm": len(beatgrid) > 1,
             "has_beatgrid": has_beatgrid and bpm > 0,
             "duration_ms": duration_ms,
             "key_sig": key_sig,
@@ -492,6 +518,11 @@ class VDJLibraryReader:
                 existing["bpm"] = entry["bpm"]
                 existing["first_beat_ms"] = entry["first_beat_ms"]
                 existing["has_beatgrid"] = entry["has_beatgrid"]
+                existing["beatgrid"] = list(entry.get("beatgrid") or [])
+                existing["dynamic_bpm"] = bool(entry.get("dynamic_bpm"))
+            elif len(entry.get("beatgrid") or []) > len(existing.get("beatgrid") or []):
+                existing["beatgrid"] = list(entry["beatgrid"])
+                existing["dynamic_bpm"] = len(existing["beatgrid"]) > 1
             for k in meta_keys:
                 if not existing.get(k) and entry.get(k):
                     existing[k] = entry[k]
@@ -518,6 +549,8 @@ class VDJLibraryReader:
                     item["bpm"] = donor["bpm"]
                     item["first_beat_ms"] = donor["first_beat_ms"]
                     item["has_beatgrid"] = donor["has_beatgrid"]
+                    item["beatgrid"] = list(donor.get("beatgrid") or [])
+                    item["dynamic_bpm"] = bool(donor.get("dynamic_bpm"))
                     if item["duration_ms"] <= 0 < donor["duration_ms"]:
                         item["duration_ms"] = donor["duration_ms"]
                     if not item["key_sig"] and donor["key_sig"]:

@@ -14,9 +14,12 @@ from fariafx.ble import (
     PartyLight,
     PartyLightStage,
     Pattern,
+    STICK_MONO_EFFECTS,
+    STICK_SECONDARY_AUTO_EFFECTS,
     STICK_SUPPORTED_EFFECTS,
     UnsupportedFeatureError,
     protocol,
+    push_stick_color_to_outer_rim,
 )
 
 
@@ -147,6 +150,56 @@ async def test_beam_rejects_static_and_stage_fuego_is_hardware_aware() -> None:
     assert beam_fields[protocol.FIELD_PATTERN] == bytes([Pattern.NEON.value])
 
 
+async def test_stick_allows_static_and_all_stick_effects_even_when_0x4a_omits_them() -> None:
+    """Mesmo quando AA 32 (0x4A) lista apenas modos dinâmicos, Stick trava 0x36=0x01 para cores RGB e 0x36=0x00 em temáticos."""
+    only_20_dynamic = [
+        0x08, 0x18, 0x16, 0x17, 0x02, 0x09, 0x0A, 0x0B, 0x0C, 0x0D,
+        0x19, 0x1A, 0x1B, 0x10, 0x11, 0x12, 0x1F, 0x20, 0x21, 0x22,
+    ]
+    stick, stick_client = _make_device("JBL PartyLight Stick", only_20_dynamic)
+
+    await stick.apply_light_state(effect="STATIC", color=(144, 12, 229), fallback_effect="NEON")
+    await stick.apply_light_state(effect="CAMPFIRE", fallback_effect="NEON")
+    await stick.apply_light_state(effect="GLITCH", color=(0, 120, 255))
+    assert len(stick_client.writes) == 3
+    _, f_static = protocol.parse_notification(stick_client.writes[0][1])
+    _, f_camp = protocol.parse_notification(stick_client.writes[1][1])
+    _, f_glitch = protocol.parse_notification(stick_client.writes[2][1])
+    assert f_static[protocol.FIELD_PATTERN] == bytes([Pattern.STATIC.value])
+    assert f_static[protocol.FIELD_LOOPING] == bytes([0x01])
+    assert f_camp[protocol.FIELD_PATTERN] == bytes([Pattern.CAMPFIRE.value])
+    assert f_camp[protocol.FIELD_LOOPING] == bytes([0x00])
+    assert f_glitch[protocol.FIELD_PATTERN] == bytes([Pattern.GLITCH.value])
+    assert f_glitch[protocol.FIELD_COLOR] == bytes([0, 120, 255])
+    assert f_glitch[protocol.FIELD_LOOPING] == bytes([0x01])
+
+    # Garante ordem TLV canônica: Pattern (0x31) -> Color (0x32) -> Looping (0x36)
+    raw_glitch = stick_client.writes[2][1]
+    assert raw_glitch.index(b"\x31\x01") < raw_glitch.index(b"\x32\x03") < raw_glitch.index(b"\x36\x01")
+
+    # Modos fantasmas e RANDOM foram removidos tanto da Stick quanto da Beam
+    with pytest.raises(UnsupportedFeatureError):
+        await stick.apply_light_state(effect="RANDOM")
+    with pytest.raises(UnsupportedFeatureError):
+        await stick.apply_light_state(effect="FLASH")
+
+
+async def test_ble_readiness_gates_writes_until_discovery_finishes() -> None:
+    """Garante que nenhum pacote é enviado enquanto conexão/descoberta BLE está em andamento."""
+    stick, client = _make_device("JBL PartyLight Stick", [Pattern.NEON.value])
+    stick._connecting = True
+    stick._service_ready = False
+    assert stick.is_connected is False
+    await stick.apply_light_state(effect="NEON", color=(255, 0, 128))
+    assert len(client.writes) == 0
+
+    stick._connecting = False
+    stick._service_ready = True
+    assert stick.is_connected is True
+    await stick.apply_light_state(effect="NEON", color=(255, 0, 128))
+    assert len(client.writes) == 1
+
+
 async def test_invalid_values_rejected_before_ble_write() -> None:
     stick, client = _make_device("JBL PartyLight Stick", [Pattern.NEON.value])
     with pytest.raises(InvalidValueError):
@@ -158,3 +211,51 @@ async def test_invalid_values_rejected_before_ble_write() -> None:
     with pytest.raises(InvalidValueError):
         await stick.set_brightness(True)  # type: ignore[arg-type]
     assert len(client.writes) == 0
+
+
+async def test_stick_color_conversion_to_outer_rim_and_effect_split() -> None:
+    """Cores lavadas do centro vão para a borda externa (>=0.80) só na Stick, preservando Branco e Beam exatos."""
+    import colorsys
+
+    # Partição oficial: 5 monocromáticos + 4 com secundária automática
+    assert len(STICK_MONO_EFFECTS) == 5
+    assert len(STICK_SECONDARY_AUTO_EFFECTS) == 4
+    assert set(STICK_MONO_EFFECTS).isdisjoint(STICK_SECONDARY_AUTO_EFFECTS)
+
+    # Branco puro e cores já na borda externa (>= 0.92) são preservados
+    assert push_stick_color_to_outer_rim((255, 255, 255)) == (255, 255, 255)
+    assert push_stick_color_to_outer_rim((12, 200, 255)) == (12, 200, 255)
+
+    # Pastel claro no miolo (laranja/pêssego) vai para a faixa externa preservando matiz e nuance
+    pastel_low = (255, 225, 190)
+    pastel_mid = (255, 175, 110)
+    rim_from_low = push_stick_color_to_outer_rim(pastel_low)
+    rim_from_mid = push_stick_color_to_outer_rim(pastel_mid)
+
+    h_in, _, _ = colorsys.rgb_to_hsv(*(c / 255.0 for c in pastel_low))
+    h_out, s_out_low, _ = colorsys.rgb_to_hsv(*(c / 255.0 for c in rim_from_low))
+    _, s_out_mid, _ = colorsys.rgb_to_hsv(*(c / 255.0 for c in rim_from_mid))
+    assert abs(h_in - h_out) < 0.02
+    assert 0.80 <= s_out_low < s_out_mid <= 0.92
+
+    # Envio BLE: Stick recebe a cor convertida, Beam recebe a cor exata sem conversão
+    stick, stick_client = _make_device("JBL PartyLight Stick", [Pattern.NEON.value])
+    beam, beam_client = _make_device("JBL PartyLight Beam", [Pattern.NEON.value])
+    await stick.apply_light_state(effect="NEON", color=pastel_low)
+    await beam.apply_light_state(effect="NEON", color=pastel_low)
+    await stick.apply_light_state(effect="FREEZE", color=(255, 255, 255))
+    await beam.apply_light_state(effect="FREEZE", color=(255, 255, 255))
+
+    _, f_stick_pastel = protocol.parse_notification(stick_client.writes[0][1])
+    _, f_beam_pastel = protocol.parse_notification(beam_client.writes[0][1])
+    _, f_stick_freeze = protocol.parse_notification(stick_client.writes[1][1])
+    _, f_beam_freeze = protocol.parse_notification(beam_client.writes[1][1])
+    assert f_stick_pastel[protocol.FIELD_COLOR] == bytes(rim_from_low)
+    assert f_beam_pastel[protocol.FIELD_COLOR] == bytes(pastel_low)
+    assert f_stick_freeze[protocol.FIELD_PATTERN] == bytes([Pattern.FREEZE.value])
+    assert f_stick_freeze[protocol.FIELD_COLOR] == bytes([255, 255, 255])
+    assert f_stick_freeze[protocol.FIELD_LOOPING] == bytes([0x01])
+    # Beam aceita FREEZE mesmo se 0x4A omitiu 0x0D e trava 0x36=0x01 para impedir color loop
+    assert f_beam_freeze[protocol.FIELD_PATTERN] == bytes([Pattern.FREEZE.value])
+    assert f_beam_freeze[protocol.FIELD_COLOR] == bytes([255, 255, 255])
+    assert f_beam_freeze[protocol.FIELD_LOOPING] == bytes([0x01])

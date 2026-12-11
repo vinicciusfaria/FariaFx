@@ -183,7 +183,10 @@ async def _dispatch_stage_command(
         await server.broadcast_state()
     # --- Comandos exclusivos do Desktop local ---
     elif allow_desktop_only and action == "set_live_armed":
-        eng.set_live_armed(bool(data.get("value", True)))
+        eng.set_live_armed(
+            bool(data.get("value", True)),
+            auto_rearm=bool(data.get("auto_rearm", False)),
+        )
         await server.broadcast_state()
     elif allow_desktop_only and action == "preview_sync":
         track_id = int(data.get("track_id", -1))
@@ -194,6 +197,9 @@ async def _dispatch_stage_command(
     elif allow_desktop_only and action == "apply_timecue_actions":
         if not eng.live_armed and data.get("actions"):
             await ctrl.apply_timecue_actions(data["actions"])
+    elif allow_desktop_only and action == "trigger_scene_pulse":
+        if not eng.live_armed:
+            await ctrl.trigger_stick_effect_pulse(str(data.get("effect", "CAMPFIRE")))
     elif allow_desktop_only and action == "simulator_load":
         server.playback.simulator_load(
             str(data.get("track", "")),

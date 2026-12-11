@@ -127,6 +127,11 @@ async def test_waveform_service_worker_isolation_cache_and_dedup(tmp_path: Path)
         assert res_cached["status"] == "ready"
         assert service.jobs_started == 1
 
+        # Reescan com force=True força novo processamento no worker e atualiza cache
+        res_forced = await service.ensure_waveform(track_id, force=True)
+        assert res_forced["status"] == "ready"
+        assert service.jobs_started == 2
+
         # Duração atualizada automaticamente na faixa
         track = db.get_track(track_id)
         assert track is not None and track["duration_ms"] == 3000

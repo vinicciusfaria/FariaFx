@@ -180,7 +180,7 @@ def import_legacy_jbl_db(
                 continue
 
             try:
-                actions = validate_timecue_actions(str(ev["preset"]))
+                actions = validate_timecue_actions(str(ev["preset"]), allow_legacy=True)
             except ValueError:
                 timecues_invalid += 1
                 continue
@@ -229,7 +229,7 @@ def import_legacy_jbl_db(
                 continue
             try:
                 actions_json = json.dumps(
-                    validate_timecue_actions(str(fb.get("preset") or "")), separators=(",", ":")
+                    validate_timecue_actions(str(fb.get("preset") or ""), allow_legacy=True), separators=(",", ":")
                 )
             except ValueError:
                 continue
@@ -238,7 +238,7 @@ def import_legacy_jbl_db(
             if acc_preset:
                 try:
                     acc_actions_json = json.dumps(
-                        validate_timecue_actions(str(acc_preset)), separators=(",", ":")
+                        validate_timecue_actions(str(acc_preset), allow_legacy=True), separators=(",", ":")
                     )
                 except ValueError:
                     acc_actions_json = None

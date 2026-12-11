@@ -41,80 +41,102 @@ class Pattern(IntEnum):
 
 PATTERN_NAMES: Dict[int, str] = {pattern.value: pattern.name for pattern in Pattern}
 
-# Efeitos confirmados por modelo de luminária
+# Efeitos confirmados por modelo de luminária (padronizados com JBL One)
 BEAM_SUPPORTED_EFFECTS: Tuple[str, ...] = (
     "OFF",
+    "NEON",
     "BOUNCE",
     "LOOP",
-    "NEON",
     "TRIM",
     "SWITCH",
     "FREEZE",
-    "RANDOM",
+)
+
+STICK_MONO_EFFECTS: Tuple[str, ...] = (
+    "LOOP",
+    "BOUNCE",
+    "TRIM",
+    "SWITCH",
+    "FREEZE",
+)
+
+STICK_SECONDARY_AUTO_EFFECTS: Tuple[str, ...] = (
+    "NEON",
+    "GLITCH",
+    "GRAVITY",
+    "LIGHTNING",
+)
+
+STICK_CONTROLLABLE_COLOR_EFFECTS: Tuple[str, ...] = (
+    *STICK_SECONDARY_AUTO_EFFECTS,
+    *STICK_MONO_EFFECTS,
+)
+
+STICK_THEMATIC_EFFECTS: Tuple[str, ...] = (
+    "CAMPFIRE",
+    "UNIVERSE",
+    "FIREFLY",
+    "OCEAN",
+    "AURORA",
+    "BLOSSOM",
+    "BEER",
+    "STORM",
+    "HOVER",
+    "SKY",
 )
 
 STICK_SUPPORTED_EFFECTS: Tuple[str, ...] = (
     "OFF",
-    "STORM",
-    "HOVER",
-    "SKY",
-    "BEER",
-    "BLOSSOM",
-    "AURORA",
-    "OCEAN",
-    "FIREFLY",
-    "UNIVERSE",
-    "CAMPFIRE",
-    "FREEZE",
-    "SWITCH",
-    "TRIM",
-    "BOUNCE",
-    "LOOP",
-    "NEON",
-    "LIGHTNING",
-    "GRAVITY",
-    "GLITCH",
-    "ROCK",
-    "CLUB",
-    "FLOW",
-    "RIPPLE",
-    "CROSS",
-    "FLASH",
-    "RANDOM",
-    "SUNRISE",
-    "FIREPLACE",
-    "STATIC",
+    *STICK_CONTROLLABLE_COLOR_EFFECTS,
+    *STICK_THEMATIC_EFFECTS,
 )
+
+# Normalização para nomes antigos/fantasmas e unificação de STATIC em FREEZE (Congelar)
+CANONICAL_EFFECT_ALIASES: Dict[str, str] = {
+    "STATIC": "FREEZE",
+}
+
+LEGACY_EFFECT_ALIASES: Dict[str, str] = {
+    "STATIC": "FREEZE",
+    "RANDOM": "NEON",
+    "ROCK": "GLITCH",
+    "CLUB": "BOUNCE",
+    "FLOW": "LOOP",
+    "RIPPLE": "GRAVITY",
+    "CROSS": "TRIM",
+    "FLASH": "SWITCH",
+    "SUNRISE": "BLOSSOM",
+    "FIREPLACE": "CAMPFIRE",
+}
+
+
+def canonicalize_effect_name(effect_name: str, *, allow_legacy: bool = False) -> str:
+    """Normaliza aliases oficiais (ex.: STATIC -> FREEZE) e, opcionalmente, presets legados."""
+    eff = str(effect_name or "NEON").upper().strip()
+    if allow_legacy and eff in LEGACY_EFFECT_ALIASES:
+        return LEGACY_EFFECT_ALIASES[eff]
+    return CANONICAL_EFFECT_ALIASES.get(eff, eff)
+
 
 EFFECT_LABELS_PT: Dict[str, str] = {
     "OFF": "Desligado",
-    "STATIC": "Cor Sólida",
     "NEON": "Neon",
-    "LOOP": "Loop",
-    "BOUNCE": "Bounce",
-    "TRIM": "Trim",
-    "SWITCH": "Switch",
-    "FREEZE": "Freeze",
-    "RANDOM": "Aleatório",
-    "ROCK": "Rock",
-    "CLUB": "Club",
-    "FLOW": "Flow",
-    "RIPPLE": "Ripple",
-    "CROSS": "Cross",
-    "FLASH": "Flash",
-    "OCEAN": "Oceano",
-    "AURORA": "Aurora",
-    "BLOSSOM": "Blossom",
-    "SUNRISE": "Nascer do Sol",
-    "FIREPLACE": "Lareira",
-    "GRAVITY": "Gravidade",
+    "GLITCH": "Falha",
     "LIGHTNING": "Relâmpago",
-    "GLITCH": "Glitch",
+    "GRAVITY": "Gravidade",
+    "BOUNCE": "Salto",
+    "TRIM": "Ajuste",
+    "LOOP": "Repetição",
+    "SWITCH": "Mudança",
+    "FREEZE": "Congelar",
     "CAMPFIRE": "Fogueira",
     "UNIVERSE": "Universo",
     "FIREFLY": "Vagalume",
-    "BEER": "Bolhas",
+    "OCEAN": "Mar",
+    "AURORA": "Aurora",
+    "BLOSSOM": "Florada",
+    "BEER": "Cerveja",
     "STORM": "Tempestade",
-    "HOVER": "Hover",
+    "HOVER": "Flutuar",
     "SKY": "Céu",
 }

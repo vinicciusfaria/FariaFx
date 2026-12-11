@@ -92,7 +92,9 @@ class WaveformService:
         if not file_path or not os.path.isfile(file_path):
             return self._status(tid, "offline", error="Arquivo de áudio não localizado no disco.")
 
-        task = asyncio.create_task(self._generate(tid, file_path, int(track.get("duration_ms") or 0)))
+        task = asyncio.create_task(
+            self._generate(tid, file_path, int(track.get("duration_ms") or 0), force=force)
+        )
         self._inflight[tid] = task
         try:
             return await asyncio.shield(task)
@@ -100,7 +102,14 @@ class WaveformService:
             if task.done():
                 self._inflight.pop(tid, None)
 
-    async def _generate(self, track_id: int, file_path: str, known_duration_ms: int) -> Dict[str, Any]:
+    async def _generate(
+        self,
+        track_id: int,
+        file_path: str,
+        known_duration_ms: int,
+        *,
+        force: bool = False,
+    ) -> Dict[str, Any]:
         self.jobs_started += 1
         try:
             result = await self.worker_pool.run(
@@ -128,7 +137,9 @@ class WaveformService:
             overview_blob=result["overview_blob"],
             version=result["version"],
         )
-        if known_duration_ms <= 0 and result["duration_ms"] > 0:
+        if result["duration_ms"] > 0 and (
+            known_duration_ms <= 0 or (force and abs(result["duration_ms"] - known_duration_ms) >= 500)
+        ):
             self.db.update_track_grid(track_id, duration_ms=result["duration_ms"])
 
         return self._status(
