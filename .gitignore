@@ -8,6 +8,8 @@
 .agent/
 _agents/
 _agent/
+.impeccable/
+frontend/.gitignore
 AGENTS.md
 AGENTRULES.md
 agents.md
