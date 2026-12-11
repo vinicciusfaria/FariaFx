@@ -11,6 +11,7 @@
 #include <atomic>
 
 #include <chrono>
+#include <cmath>
 
 
 
@@ -125,13 +126,34 @@ private:
                 if (cb->GetInfo("firstbeat", &firstBeatMs) != S_OK) {
                     cb->GetInfo("get_firstbeat", &firstBeatMs);
                 }
-                beatPos = ((timeMs - firstBeatMs) / 60000.0) * bpm;
-
-
-
                 char filepath[1024] = {0};
 
                 cb->GetStringInfo("get_filepath", filepath, sizeof(filepath));
+                std::string curTrackPath(filepath);
+                bool trackChanged = (!hasAccumBeat) || (curTrackPath != lastTrackPath);
+                bool didSeek = trackChanged || (std::fabs(timeMs - lastTimeMs) > 250.0) || (timeMs < lastTimeMs - 10.0);
+
+                if (trackChanged) {
+                    lastTrackPath = curTrackPath;
+                    dynamicBpmSeen = false;
+                }
+                if (!trackChanged && lastBpm > 0.0 && bpm > 0.0 && std::fabs(bpm - lastBpm) >= 0.35) {
+                    dynamicBpmSeen = true;
+                }
+
+                if (didSeek || (!dynamicBpmSeen && bpm > 0.0)) {
+                    accumBeatPos = (bpm > 0.0) ? (((timeMs - firstBeatMs) / 60000.0) * bpm) : 0.0;
+                    hasAccumBeat = true;
+                } else {
+                    double deltaMs = timeMs - lastTimeMs;
+                    double effBpm = (bpm > 0.0) ? bpm : lastBpm;
+                    if (deltaMs > 0.0 && effBpm > 0.0) {
+                        accumBeatPos += (deltaMs / 60000.0) * effBpm;
+                    }
+                }
+                lastTimeMs = timeMs;
+                if (bpm > 0.0) lastBpm = bpm;
+                beatPos = accumBeatPos;
 
 
 
@@ -225,8 +247,23 @@ private:
 
 public:
     int cachedDeck;
+    std::string lastTrackPath;
+    double lastTimeMs;
+    double lastBpm;
+    double accumBeatPos;
+    bool hasAccumBeat;
+    bool dynamicBpmSeen;
 
-    FariaLightFXPlugin() : udpSocket(INVALID_SOCKET), socketReady(false), stopThread(false), cachedDeck(0) {
+    FariaLightFXPlugin()
+        : udpSocket(INVALID_SOCKET),
+          socketReady(false),
+          stopThread(false),
+          cachedDeck(0),
+          lastTimeMs(0.0),
+          lastBpm(0.0),
+          accumBeatPos(0.0),
+          hasAccumBeat(false),
+          dynamicBpmSeen(false) {
         currentBeatPos.store(0.0);
     }
 
